@@ -69,8 +69,12 @@ jobs:
           JWT_SECRET: ci_only_test_jwt_secret_key_minimum_32_characters_ok
         run: node --test backend/tests/postgres-integration.test.mjs
 
-      - name: Run full backend test suite (SQLite / mocked unit & HTTP parity)
+      - name: Run full backend test suite (isolated disposable SQLite DB, unit & HTTP parity)
+        env:
+          NODE_ENV: test
+          DATABASE_URL: ""
         run: |
+          npx prisma validate --schema=backend/prisma/schema.prisma
           npm run build:backend
           npm run test:backend
 

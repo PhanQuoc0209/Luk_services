@@ -1,7 +1,12 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import {
+import { setupIsolatedSqliteTestDb } from './helpers/sqlite-test-db.mjs';
+
+const testEnv = await setupIsolatedSqliteTestDb();
+const {
   app,
   prisma,
   resolveDatabaseUrl,
@@ -11,7 +16,11 @@ import {
   isOriginAllowed,
   formatErrorResponse,
   createGracefulShutdown,
-} from '../src/server.mjs';
+} = testEnv;
+
+after(async () => {
+  await testEnv.cleanup();
+});
 
 function executeAppRequest(app, { method = 'GET', url = '/', headers = {}, body = null }) {
   return new Promise((resolve, reject) => {
@@ -73,6 +82,18 @@ function executeAppRequest(app, { method = 'GET', url = '/', headers = {}, body 
   });
 }
 
+test('Test Isolation: backend API suite runs against disposable temp SQLite DB, never dev.db or production DB', () => {
+  const tmpRoot = path.resolve(os.tmpdir());
+  const resolvedDbPath = path.resolve(testEnv.dbFilePath);
+  assert.ok(
+    resolvedDbPath.startsWith(tmpRoot),
+    `Expected disposable test DB inside ${tmpRoot}, got ${resolvedDbPath}`
+  );
+  assert.ok(!testEnv.databaseUrl.includes('prisma/dev.db'));
+  assert.ok(!testEnv.databaseUrl.startsWith('postgresql://'));
+  assert.ok(!testEnv.databaseUrl.startsWith('postgres://'));
+});
+
 test('Express API: Liveness probe /health/live returns 200 without exposing sensitive info', async () => {
   const res = await executeAppRequest(app, { method: 'GET', url: '/health/live' });
   assert.equal(res.status, 200);
@@ -97,7 +118,8 @@ test('Express API: Health endpoint returns database status and service count', a
   assert.equal(res.body.status, 'ok');
   assert.equal(res.body.database, 'connected');
   assert.equal(typeof res.body.serviceCount, 'number');
-  assert.ok(res.body.serviceCount >= 20, 'Should have at least 20 seeded services');
+  // 11 authoritative active services + 1 inactive fixture record
+  assert.equal(res.body.serviceCount, 12, 'Should match deterministic fixture service count (11 active + 1 inactive)');
 });
 
 test('Express API: CORS headers are properly returned on response', async () => {
@@ -118,7 +140,8 @@ test('Express API: Services endpoint returns active service catalog with options
   assert.equal(res.status, 200);
   assert.equal(res.body.success, true);
   assert.ok(Array.isArray(res.body.services));
-  assert.ok(res.body.services.length >= 10);
+  // Authoritative catalog has 11 active services across 4 categories (inactive record excluded)
+  assert.equal(res.body.services.length, 11);
 
   const first = res.body.services[0];
   assert.ok(first.title);
@@ -132,12 +155,13 @@ test('Express API: Categories endpoint returns service distribution by category'
   assert.equal(res.status, 200);
   assert.equal(res.body.success, true);
   assert.ok(Array.isArray(res.body.categories));
-  assert.ok(res.body.categories.length >= 4);
+  assert.equal(res.body.categories.length, 4);
 
   const keys = res.body.categories.map((c) => c.key);
   assert.ok(keys.includes('VIDEO_EDITING'));
   assert.ok(keys.includes('SLIDE_DESIGN'));
   assert.ok(keys.includes('TRANSCRIPT_EDITING'));
+  assert.ok(keys.includes('DEBATE_RESOURCES'));
 });
 
 test('Express API: Unknown route returns structured 404 JSON', async () => {
@@ -171,23 +195,20 @@ test('Express API: Security headers are applied and x-powered-by is disabled', a
 });
 
 test('Express API: Order tracking endpoint uses valid Prisma fields and hides private customer data', async () => {
-  const existingOrder = await prisma.order.findFirst({ select: { orderCode: true } });
-
-  if (existingOrder) {
-    const res = await executeAppRequest(app, {
-      method: 'GET',
-      url: `/api/orders/track/${encodeURIComponent(existingOrder.orderCode)}`,
-    });
-    assert.equal(res.status, 200);
-    assert.equal(res.body.success, true);
-    assert.equal(res.body.order.orderCode, existingOrder.orderCode);
-    assert.ok(Array.isArray(res.body.order.items));
-    // Must never leak private customer fields
-    assert.equal(res.body.order.guestEmail, undefined);
-    assert.equal(res.body.order.guestPhone, undefined);
-    assert.equal(res.body.order.guestName, undefined);
-    assert.equal(res.body.order.trackingToken, undefined);
-  }
+  const res = await executeAppRequest(app, {
+    method: 'GET',
+    url: '/api/orders/track/LUK-TEST-TRACK-001',
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.success, true);
+  assert.equal(res.body.order.orderCode, 'LUK-TEST-TRACK-001');
+  assert.equal(res.body.order.status, 'IN_PROGRESS');
+  assert.equal(res.body.order.items.length, 1);
+  // Must never leak private customer fields
+  assert.equal(res.body.order.guestEmail, undefined);
+  assert.equal(res.body.order.guestPhone, undefined);
+  assert.equal(res.body.order.guestName, undefined);
+  assert.equal(res.body.order.trackingToken, undefined);
 
   const missing = await executeAppRequest(app, {
     method: 'GET',
