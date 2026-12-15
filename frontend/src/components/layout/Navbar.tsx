@@ -1,4 +1,5 @@
 'use client';
+import { apiClientFetch } from '@/lib/api-client';
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
@@ -273,7 +274,7 @@ export function Navbar() {
 
   const handleLogout = async () => {
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
+      await apiClientFetch('/api/auth/logout', { method: 'POST' });
       setUser(null);
       setAccountMenuOpen(false);
       window.location.href = '/';

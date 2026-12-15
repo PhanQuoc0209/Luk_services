@@ -1,4 +1,5 @@
 'use client';
+import { resolveApiUrl } from '@/lib/api-client';
 
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
@@ -283,7 +284,7 @@ export function DebateClient({ initialResources }: DebateClientProps) {
                   </div>
 
                   <a
-                    href={`/api/debate/${res.id}/download`}
+                    href={resolveApiUrl(`/api/debate/${res.id}/download`)}
                     download
                     className="flex items-center gap-1.5 rounded-lg bg-luk-blue px-3 py-1.5 text-xs font-semibold text-white hover:bg-luk-blueHover active:scale-95 transition shadow-sm"
                   >

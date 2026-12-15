@@ -1,5 +1,5 @@
 import React from 'react';
-import { prisma } from '@/lib/prisma';
+import { serverApiFetch } from '@/lib/server-api';
 import { requireAdmin } from '@/lib/auth';
 import { AdminServicesClient } from './AdminServicesClient';
 
@@ -9,17 +9,9 @@ export default async function AdminServicesPage() {
   await requireAdmin();
 
   let services: any[] = [];
-  try {
-    services = await prisma.service.findMany({
-      orderBy: { sortOrder: 'asc' },
-      include: {
-        _count: {
-          select: { orderItems: true, reviews: true },
-        },
-      },
-    });
-  } catch (error: any) {
-    console.error('[AdminServicesPage] Database query error:', error?.message || error);
+  const res = await serverApiFetch<{ success: boolean; services?: any[] }>('/api/admin/services');
+  if (res.ok && res.data?.services) {
+    services = res.data.services;
   }
 
   return <AdminServicesClient initialServices={services as any} />;

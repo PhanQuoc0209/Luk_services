@@ -1,7 +1,7 @@
 import React from 'react';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { prisma } from '@/lib/prisma';
+import { serverApiFetch } from '@/lib/server-api';
 import { getFallbackServiceBySlug, getFallbackServices } from '@/lib/fallback-data';
 import { formatVND } from '@/lib/vietqr';
 import { ServiceDetailActions } from './ServiceDetailActions';
@@ -29,28 +29,12 @@ export default async function ServiceDetailPage({ params }: PageProps) {
   let service: any = null;
   let relatedServices: any[] = [];
 
-  try {
-    service = await prisma.service.findUnique({
-      where: { slug },
-      include: {
-        reviews: {
-          orderBy: { createdAt: 'desc' },
-        },
-      },
-    });
-
-    if (service) {
-      relatedServices = await prisma.service.findMany({
-        where: {
-          category: service.category,
-          isActive: true,
-          NOT: { id: service.id },
-        },
-        take: 4,
-      });
-    }
-  } catch (err: any) {
-    console.error(`[LUK Services /services/${slug}] Database query notice:`, err?.message || err);
+  const res = await serverApiFetch<{ success: boolean; service?: any; relatedServices?: any[] }>(
+    `/api/services/${encodeURIComponent(slug)}`
+  );
+  if (res.ok && res.data?.service) {
+    service = res.data.service;
+    relatedServices = res.data.relatedServices || [];
   }
 
   if (!service) {

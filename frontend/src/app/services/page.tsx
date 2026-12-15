@@ -1,5 +1,5 @@
 import React from 'react';
-import { prisma } from '@/lib/prisma';
+import { serverApiFetch } from '@/lib/server-api';
 import { getFallbackServices } from '@/lib/fallback-data';
 import { ServiceSection } from '@/components/home/ServiceSection';
 
@@ -14,28 +14,19 @@ export default async function ServicesPage({ searchParams }: ServicesPageProps) 
 
   let services: any[] = [];
 
-  try {
-    const whereClause: any = { isActive: true };
+  const params = new URLSearchParams();
+  if (q && q.trim()) params.set('q', q.trim());
+  if (cat && cat !== 'ALL') params.set('cat', cat);
+  const queryString = params.toString();
 
-    if (q && q.trim()) {
-      whereClause.OR = [
-        { title: { contains: q.trim() } },
-        { shortDescription: { contains: q.trim() } },
-        { description: { contains: q.trim() } },
-      ];
-    }
+  const res = await serverApiFetch<{ success: boolean; services?: any[] }>(
+    `/api/services${queryString ? `?${queryString}` : ''}`
+  );
 
-    if (cat && cat !== 'ALL') {
-      whereClause.category = cat;
-    }
-
-    services = await prisma.service.findMany({
-      where: whereClause,
-      orderBy: { sortOrder: 'asc' },
-    });
-  } catch (error: any) {
-    console.error('[LUK Services /services] Notice: Database query fallback applied:', error?.message || error);
-    // Filter fallback catalog
+  if (res.ok && res.data?.services) {
+    services = res.data.services;
+  } else {
+    // Filter fallback catalog when Express API is unreachable
     let fallback = getFallbackServices(cat);
     if (q && q.trim()) {
       const lower = q.trim().toLowerCase();

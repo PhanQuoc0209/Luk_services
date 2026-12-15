@@ -1,4 +1,5 @@
 'use client';
+import { apiClientFetch } from '@/lib/api-client';
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -23,7 +24,7 @@ export default function TrackOrderPage() {
 
     setLoading(true);
     try {
-      const res = await fetch(`/api/orders/${cleanCode}`);
+      const res = await apiClientFetch(`/api/orders/${cleanCode}`);
       if (res.ok) {
         const data = await res.json();
         if (data.order) {

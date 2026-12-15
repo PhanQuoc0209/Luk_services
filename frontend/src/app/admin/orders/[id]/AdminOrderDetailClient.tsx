@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   FileText,
 } from 'lucide-react';
+import { apiClientFetch, uploadFileViaApi, downloadFileViaApi } from '@/lib/api-client';
 import { formatVND } from '@/lib/vietqr';
 import { ORDER_STATUS_CONFIG } from '@/components/orders/OrderStatusProgress';
 
@@ -85,7 +86,7 @@ export function AdminOrderDetailClient({
     setUpdatingStatus(true);
     setBannerMsg(null);
     try {
-      const res = await fetch(`/api/admin/orders/${order.id}/status`, {
+      const res = await apiClientFetch(`/api/admin/orders/${order.id}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: newStatus, notes: statusNote || undefined }),
@@ -111,7 +112,7 @@ export function AdminOrderDetailClient({
     setSubmittingQuote(true);
     setBannerMsg(null);
     try {
-      const res = await fetch(`/api/admin/orders/${order.id}/quote`, {
+      const res = await apiClientFetch(`/api/admin/orders/${order.id}/quote`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -145,7 +146,7 @@ export function AdminOrderDetailClient({
   const handleConfirmPayment = async (paymentId: string, confirmed: boolean) => {
     setBannerMsg(null);
     try {
-      const res = await fetch(`/api/admin/orders/${order.id}/payment/confirm`, {
+      const res = await apiClientFetch(`/api/admin/orders/${order.id}/payment/confirm`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ paymentId, confirmed }),
@@ -178,13 +179,10 @@ export function AdminOrderDetailClient({
 
     setUploadingDraft(true);
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await fetch('/api/files/upload', {
-        method: 'POST',
-        body: formData,
+      const data = await uploadFileViaApi(file, {
+        category: 'DRAFT_DELIVERABLE',
+        orderId: order.id,
       });
-      const data = await res.json();
       if (data.success && data.file) {
         setDraftFile(data.file);
       } else {
@@ -205,7 +203,7 @@ export function AdminOrderDetailClient({
     const versionNum = (order.drafts?.length || 0) + 1;
 
     try {
-      const res = await fetch(`/api/admin/orders/${order.id}/draft`, {
+      const res = await apiClientFetch(`/api/admin/orders/${order.id}/draft`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -251,7 +249,7 @@ export function AdminOrderDetailClient({
 
     setSubmittingReply(true);
     try {
-      const res = await fetch(`/api/orders/${order.orderCode}/feedback`, {
+      const res = await apiClientFetch(`/api/orders/${order.orderCode}/feedback`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -654,13 +652,14 @@ export function AdminOrderDetailClient({
                       <p className="font-semibold text-white truncate">{f.originalName}</p>
                       <p className="text-[10px] text-luk-dim">{(f.fileSize / (1024 * 1024)).toFixed(1)} MB</p>
                     </div>
-                    <a
-                      href={`/api/files/${f.id}`}
-                      download
+                    <button
+                      type="button"
+                      onClick={() => downloadFileViaApi(f.id).catch(() => {})}
                       className="flex h-7 w-7 items-center justify-center rounded bg-luk-card text-luk-muted hover:text-white shrink-0"
+                      aria-label="Tải tài liệu"
                     >
                       <Download className="h-3.5 w-3.5" />
-                    </a>
+                    </button>
                   </div>
                 ))}
               </div>

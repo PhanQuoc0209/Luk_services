@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import { prisma } from '@/lib/prisma';
+import { serverApiFetch } from '@/lib/server-api';
 import { getFallbackServices, FALLBACK_DEBATE_RESOURCES } from '@/lib/fallback-data';
 import { ServiceCard } from '@/components/home/ServiceCard';
 import { DebateClient } from './DebateClient';
@@ -12,25 +12,16 @@ export default async function DebatePage() {
   let debateResources: any[] = [];
   let debateServices: any[] = [];
 
-  try {
-    const [res, svcs] = await Promise.all([
-      prisma.debateResource.findMany({
-        orderBy: { createdAt: 'desc' },
-      }),
-      prisma.service.findMany({
-        where: {
-          category: 'DEBATE_RESOURCES',
-          isActive: true,
-        },
-        orderBy: { sortOrder: 'asc' },
-      }),
-    ]);
-    debateResources = res;
-    debateServices = svcs;
-  } catch (error: any) {
-    console.error('[LUK Services /debate] Notice: Database query failed, serving fallback debate resources:', error?.message || error);
-    debateResources = FALLBACK_DEBATE_RESOURCES;
-    debateServices = getFallbackServices('DEBATE_RESOURCES');
+  const [resDebate, resServices] = await Promise.all([
+    serverApiFetch<{ success: boolean; resources?: any[] }>('/api/debate'),
+    serverApiFetch<{ success: boolean; services?: any[] }>('/api/services?cat=DEBATE_RESOURCES'),
+  ]);
+
+  if (resDebate.ok && resDebate.data?.resources) {
+    debateResources = resDebate.data.resources;
+  }
+  if (resServices.ok && resServices.data?.services) {
+    debateServices = resServices.data.services;
   }
 
   if (debateResources.length === 0) {

@@ -1,4 +1,5 @@
 'use client';
+import { apiClientFetch, downloadFileViaApi } from '@/lib/api-client';
 
 import React, { useState } from 'react';
 import {
@@ -71,7 +72,7 @@ export function OrderDraftWorkspace({
     setSuccessMessage('');
 
     try {
-      const res = await fetch(`/api/orders/${orderCode}/feedback`, {
+      const res = await apiClientFetch(`/api/orders/${orderCode}/feedback`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -189,14 +190,14 @@ export function OrderDraftWorkspace({
 
                 {activeDraft.fileName && (
                   activeDraft.canDownload ? (
-                    <a
-                      href={`/api/files/${activeDraft.id}`}
-                      download
+                    <button
+                      type="button"
+                      onClick={() => downloadFileViaApi(activeDraft.id).catch(() => {})}
                       className="flex items-center gap-1.5 rounded-lg bg-luk-blue px-3 py-2 text-xs font-medium text-white hover:bg-luk-blueHover transition shadow-sm"
                     >
                       <Download className="h-3.5 w-3.5" />
                       <span>Tải file về máy</span>
-                    </a>
+                    </button>
                   ) : (
                     <span className="text-[11px] text-amber-400 bg-amber-400/10 px-2.5 py-1.5 rounded-lg border border-amber-400/20">
                       Chỉ hỗ trợ xem trước

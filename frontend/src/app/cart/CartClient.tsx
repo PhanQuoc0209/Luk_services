@@ -1,4 +1,5 @@
 'use client';
+import { apiClientFetch } from '@/lib/api-client';
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
@@ -33,7 +34,7 @@ export function CartClient() {
   const fetchCart = async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/cart');
+      const res = await apiClientFetch('/api/cart');
       if (res.ok) {
         const data = await res.json();
         setItems(data.cart?.items || []);
@@ -52,7 +53,7 @@ export function CartClient() {
   const handleUpdateQuantity = async (itemId: string, newQty: number) => {
     setUpdatingId(itemId);
     try {
-      const res = await fetch(`/api/cart/${itemId}`, {
+      const res = await apiClientFetch(`/api/cart/${itemId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ quantity: newQty }),
@@ -77,7 +78,7 @@ export function CartClient() {
   const handleRemove = async (itemId: string) => {
     setUpdatingId(itemId);
     try {
-      const res = await fetch(`/api/cart/${itemId}`, {
+      const res = await apiClientFetch(`/api/cart/${itemId}`, {
         method: 'DELETE',
       });
       if (res.ok) {
@@ -96,7 +97,7 @@ export function CartClient() {
       prev.map((i) => (i.id === itemId ? { ...i, itemNotes: note } : i))
     );
     try {
-      await fetch(`/api/cart/${itemId}`, {
+      await apiClientFetch(`/api/cart/${itemId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ quantity: items.find((i) => i.id === itemId)?.quantity || 1, itemNotes: note }),

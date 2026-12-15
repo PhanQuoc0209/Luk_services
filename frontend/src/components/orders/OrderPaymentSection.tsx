@@ -1,4 +1,5 @@
 'use client';
+import { apiClientFetch, uploadFileViaApi } from '@/lib/api-client';
 
 import React, { useState } from 'react';
 import {
@@ -126,13 +127,9 @@ export function OrderPaymentSection({
     setUploading(true);
     setErrorMessage('');
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await fetch('/api/files/upload', {
-        method: 'POST',
-        body: formData,
+      const data = await uploadFileViaApi(file, {
+        category: 'PAYMENT_PROOF',
       });
-      const data = await res.json();
       if (data.success && data.file) {
         setProofFile(data.file);
       } else {
@@ -151,7 +148,7 @@ export function OrderPaymentSection({
     setErrorMessage('');
 
     try {
-      const res = await fetch(`/api/orders/${orderCode}/payment`, {
+      const res = await apiClientFetch(`/api/orders/${orderCode}/payment`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

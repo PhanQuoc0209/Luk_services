@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { prisma, containsInsensitive } from '@/lib/prisma';
 
 export async function GET(req: NextRequest) {
   try {
@@ -14,9 +14,9 @@ export async function GET(req: NextRequest) {
 
     if (q) {
       where.OR = [
-        { title: { contains: q } },
-        { description: { contains: q } },
-        { tags: { contains: q } },
+        { title: containsInsensitive(q) },
+        { description: containsInsensitive(q) },
+        { tags: containsInsensitive(q) },
       ];
     }
 

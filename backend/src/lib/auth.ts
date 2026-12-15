@@ -3,9 +3,19 @@ import bcrypt from 'bcryptjs';
 import { cookies } from 'next/headers';
 import { prisma } from './prisma';
 
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET || 'luk_jwt_secret_super_secure_random_key_production_needs_32_chars_min'
-);
+function getJwtSecretKey(): Uint8Array {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('CRITICAL: JWT_SECRET environment variable is required in production.');
+    }
+    return new TextEncoder().encode('luk_dev_secret_development_key_do_not_use_in_production_32ch');
+  }
+  if (process.env.NODE_ENV === 'production' && secret.length < 32) {
+    throw new Error('CRITICAL: JWT_SECRET must be at least 32 characters long in production.');
+  }
+  return new TextEncoder().encode(secret);
+}
 
 export interface SessionUser {
   id: string;
@@ -24,6 +34,7 @@ export async function comparePassword(password: string, hash: string): Promise<b
 }
 
 export async function signToken(user: SessionUser): Promise<string> {
+  const secret = getJwtSecretKey();
   return new SignJWT({
     id: user.id,
     email: user.email,
@@ -33,12 +44,13 @@ export async function signToken(user: SessionUser): Promise<string> {
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('7d')
-    .sign(JWT_SECRET);
+    .sign(secret);
 }
 
 export async function verifyToken(token: string): Promise<SessionUser | null> {
   try {
-    const { payload } = await jwtVerify(token, JWT_SECRET);
+    const secret = getJwtSecretKey();
+    const { payload } = await jwtVerify(token, secret);
     return {
       id: payload.id as string,
       email: payload.email as string,

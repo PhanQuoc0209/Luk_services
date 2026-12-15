@@ -1,4 +1,5 @@
 'use client';
+import { apiClientFetch } from '@/lib/api-client';
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { formatVND } from '@/lib/vietqr';
@@ -128,7 +129,7 @@ export function CinematicCatalogSection({ services }: CinematicCatalogSectionPro
       const notePrefix = isDebate && motionObj ? `[Motion: ${motionObj.name}] ` : '';
       const finalNotes = (notePrefix + orderNotes).trim() || undefined;
 
-      const res = await fetch('/api/cart', {
+      const res = await apiClientFetch('/api/cart', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

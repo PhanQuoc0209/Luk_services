@@ -1,4 +1,5 @@
 'use client';
+import { apiClientFetch } from '@/lib/api-client';
 
 import React, { useState } from 'react';
 import { CreditCard, Save, Check, AlertCircle, QrCode } from 'lucide-react';
@@ -55,7 +56,7 @@ export function AdminSettingsClient({
     setMessage(null);
 
     try {
-      const res = await fetch('/api/admin/settings', {
+      const res = await apiClientFetch('/api/admin/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

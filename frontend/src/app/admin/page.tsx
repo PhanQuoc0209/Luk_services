@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import { prisma } from '@/lib/prisma';
+import { serverApiFetch } from '@/lib/server-api';
 import { formatVND } from '@/lib/vietqr';
 import { ORDER_STATUS_CONFIG } from '@/components/orders/OrderStatusProgress';
 import {
@@ -22,43 +22,31 @@ export default async function AdminOverviewPage() {
   let quotedOrders = 0;
   let inProgressOrders = 0;
   let completedOrders = 0;
-  let payments: any[] = [];
+  let totalRevenue = 0;
   let recentOrders: any[] = [];
 
-  try {
-    const res = await Promise.all([
-      prisma.order.count(),
-      prisma.order.count({ where: { status: 'PENDING_REVIEW' } }),
-      prisma.order.count({ where: { status: { in: ['QUOTED', 'AWAITING_PAYMENT'] } } }),
-      prisma.order.count({
-        where: {
-          status: { in: ['PAYMENT_CONFIRMED', 'IN_PROGRESS', 'DRAFT_DELIVERED', 'AWAITING_FEEDBACK', 'REVISING'] },
-        },
-      }),
-      prisma.order.count({ where: { status: 'COMPLETED' } }),
-      prisma.payment.findMany({ where: { paymentStatus: 'CONFIRMED' } }),
-      prisma.order.findMany({
-        orderBy: { createdAt: 'desc' },
-        take: 6,
-        include: {
-          items: true,
-          quotes: { orderBy: { createdAt: 'desc' }, take: 1 },
-          payments: { orderBy: { createdAt: 'desc' }, take: 1 },
-        },
-      }),
-    ]);
-    totalOrders = res[0];
-    pendingReviewOrders = res[1];
-    quotedOrders = res[2];
-    inProgressOrders = res[3];
-    completedOrders = res[4];
-    payments = res[5];
-    recentOrders = res[6];
-  } catch (error: any) {
-    console.error('[AdminOverviewPage] Database connection notice:', error?.message || error);
-  }
+  const res = await serverApiFetch<{
+    success: boolean;
+    stats?: {
+      totalOrders: number;
+      pendingReviewOrders: number;
+      quotedOrders: number;
+      inProgressOrders: number;
+      completedOrders: number;
+      totalRevenue: number;
+    };
+    recentOrders?: any[];
+  }>('/api/admin/overview');
 
-  const totalRevenue = payments.reduce((sum, p) => sum + p.amount, 0);
+  if (res.ok && res.data?.stats) {
+    totalOrders = res.data.stats.totalOrders;
+    pendingReviewOrders = res.data.stats.pendingReviewOrders;
+    quotedOrders = res.data.stats.quotedOrders;
+    inProgressOrders = res.data.stats.inProgressOrders;
+    completedOrders = res.data.stats.completedOrders;
+    totalRevenue = res.data.stats.totalRevenue;
+    recentOrders = res.data.recentOrders || [];
+  }
 
   return (
     <div className="space-y-8">

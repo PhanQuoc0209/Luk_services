@@ -1,4 +1,5 @@
 'use client';
+import { apiClientFetch } from '@/lib/api-client';
 
 import React, { useState } from 'react';
 import Link from 'next/link';
@@ -127,7 +128,7 @@ export function AdminServicesClient({ initialServices }: { initialServices: Serv
 
   const handleToggleActive = async (service: ServiceItem) => {
     try {
-      const res = await fetch(`/api/admin/services/${service.id}`, {
+      const res = await apiClientFetch(`/api/admin/services/${service.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isActive: !service.isActive }),
@@ -148,7 +149,7 @@ export function AdminServicesClient({ initialServices }: { initialServices: Serv
 
   const handleDelete = async (id: string) => {
     try {
-      const res = await fetch(`/api/admin/services/${id}`, { method: 'DELETE' });
+      const res = await apiClientFetch(`/api/admin/services/${id}`, { method: 'DELETE' });
       const data = await res.json();
       if (res.ok && data.success) {
         setServices((prev) => prev.filter((s) => s.id !== id));
@@ -171,7 +172,7 @@ export function AdminServicesClient({ initialServices }: { initialServices: Serv
     try {
       if (editingService) {
         // Update
-        const res = await fetch(`/api/admin/services/${editingService.id}`, {
+        const res = await apiClientFetch(`/api/admin/services/${editingService.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(formData),
@@ -188,7 +189,7 @@ export function AdminServicesClient({ initialServices }: { initialServices: Serv
         }
       } else {
         // Create
-        const res = await fetch('/api/admin/services', {
+        const res = await apiClientFetch('/api/admin/services', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(formData),

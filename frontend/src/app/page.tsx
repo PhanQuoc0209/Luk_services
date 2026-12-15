@@ -1,5 +1,5 @@
 import React from 'react';
-import { prisma } from '@/lib/prisma';
+import { serverApiFetch } from '@/lib/server-api';
 import { getFallbackServices } from '@/lib/fallback-data';
 import { CinematicHeroSection } from '@/components/cinematic/CinematicHeroSection';
 import { CinematicCapabilitiesSection } from '@/components/cinematic/CinematicCapabilitiesSection';
@@ -7,22 +7,10 @@ import { CinematicCapabilitiesSection } from '@/components/cinematic/CinematicCa
 export const revalidate = 0; // Dynamic
 
 async function getAllActiveServices() {
-  try {
-    const services = await prisma.service.findMany({
-      where: { isActive: true },
-      orderBy: { sortOrder: 'asc' },
-    });
-
-    if (services && services.length > 0) {
-      return services;
-    }
-  } catch (error: any) {
-    console.error(
-      '[Cinematic HomePage] Notice: Serving fallback services catalog:',
-      error?.message || error
-    );
+  const res = await serverApiFetch<{ success: boolean; services?: any[] }>('/api/services');
+  if (res.ok && res.data?.services && res.data.services.length > 0) {
+    return res.data.services;
   }
-
   return getFallbackServices('ALL');
 }
 

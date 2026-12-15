@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { prisma, containsInsensitive } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
 
@@ -15,9 +15,10 @@ export async function GET(req: NextRequest) {
       where.category = category;
     }
     if (search && search.trim()) {
+      const term = search.trim();
       where.OR = [
-        { title: { contains: search.trim() } },
-        { shortDescription: { contains: search.trim() } },
+        { title: containsInsensitive(term) },
+        { shortDescription: containsInsensitive(term) },
       ];
     }
 

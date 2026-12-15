@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { formatVND } from '@/lib/vietqr';
 import { useApp } from '@/components/providers/AppProvider';
+import { apiClientFetch, uploadFileViaApi } from '@/lib/api-client';
 
 interface CartItem {
   id: string;
@@ -66,7 +67,7 @@ export function CheckoutClient() {
   useEffect(() => {
     async function loadCart() {
       try {
-        const res = await fetch('/api/cart');
+        const res = await apiClientFetch('/api/cart');
         if (res.ok) {
           const data = await res.json();
           const items: CartItem[] = data.cart?.items || [];
@@ -107,19 +108,14 @@ export function CheckoutClient() {
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const formData = new FormData();
-        formData.append('file', file);
-
-        const res = await fetch('/api/files/upload', {
-          method: 'POST',
-          body: formData,
+        const data = await uploadFileViaApi(file, {
+          category: 'ORDER_ATTACHMENT',
+          allowGuestCheckout: true,
         });
-
-        const data = await res.json();
         if (data.success && data.file) {
           setItemFiles((prev) => ({
             ...prev,
-            [serviceId]: [...(prev[serviceId] || []), data.file],
+            [serviceId]: [...(prev[serviceId] || []), data.file!],
           }));
         } else {
           setErrorMessage(data.error || `Lỗi khi tải file ${file.name}`);
@@ -166,7 +162,7 @@ export function CheckoutClient() {
         uploadedFiles: itemFiles[item.serviceId] || [],
       }));
 
-      const res = await fetch('/api/checkout', {
+      const res = await apiClientFetch('/api/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

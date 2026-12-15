@@ -4,6 +4,12 @@ import bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 async function main() {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_PRODUCTION_SEED !== 'true') {
+    throw new Error(
+      'CRITICAL: Refusing to execute demo seed script in production. Set ALLOW_PRODUCTION_SEED=true explicitly only when intentionally bootstrapping an empty database.'
+    );
+  }
+
   console.log('=== BẮT ĐẦU KHỞI TẠO DỮ LIỆU MẪU LUK SERVICES (DEMO SEED) ===');
 
   // 1. Cấu hình ngân hàng VietQR mặc định
@@ -35,19 +41,33 @@ async function main() {
   });
   console.log('✓ Cấu hình ngân hàng & VietQR:', bankSetting.bankName);
 
-  // 2. Tài khoản Quản trị viên (Admin)
-  const adminPasswordHash = await bcrypt.hash('AdminLuk@2026!', 10);
+  // 2. Tài khoản Quản trị viên (Admin) — đọc từ biến môi trường ADMIN_EMAIL / ADMIN_PASSWORD
+  const isProd = process.env.NODE_ENV === 'production';
+  const adminEmail = process.env.ADMIN_EMAIL?.trim() || (isProd ? '' : 'admin@lukglobal.vn');
+  const adminPassword = process.env.ADMIN_PASSWORD?.trim() || (isProd ? '' : 'AdminLuk@2026!');
+  const adminName = process.env.ADMIN_NAME?.trim() || 'LUK Global Admin';
+
+  if (!adminEmail || !adminPassword) {
+    throw new Error(
+      'CRITICAL: ADMIN_EMAIL and ADMIN_PASSWORD environment variables are required to run seed in production.'
+    );
+  }
+  if (isProd && adminPassword.length < 12) {
+    throw new Error('CRITICAL: ADMIN_PASSWORD must be at least 12 characters long in production.');
+  }
+
+  const adminPasswordHash = await bcrypt.hash(adminPassword, 10);
   const adminUser = await prisma.user.upsert({
-    where: { email: 'admin@lukglobal.vn' },
+    where: { email: adminEmail },
     update: {
       passwordHash: adminPasswordHash,
       role: 'ADMIN',
-      name: 'LUK Global Admin',
+      name: adminName,
       phone: '0988888888',
     },
     create: {
-      email: 'admin@lukglobal.vn',
-      name: 'LUK Global Admin',
+      email: adminEmail,
+      name: adminName,
       passwordHash: adminPasswordHash,
       role: 'ADMIN',
       phone: '0988888888',
@@ -56,7 +76,11 @@ async function main() {
   console.log('✓ Tài khoản Admin hệ thống:', adminUser.email);
 
   // 3. Khởi tạo 8 Tài khoản Khách hàng mẫu (Sinh viên LUK Global)
-  const studentPasswordHash = await bcrypt.hash('Student@2026!', 10);
+  const demoStudentPassword = process.env.DEMO_STUDENT_PASSWORD?.trim() || (isProd ? '' : 'Student@2026!');
+  if (isProd && !demoStudentPassword) {
+    throw new Error('CRITICAL: DEMO_STUDENT_PASSWORD is required when running demo seed in production.');
+  }
+  const studentPasswordHash = await bcrypt.hash(demoStudentPassword, 10);
   const demoCustomersData = [
     { email: 'student@lukglobal.vn', name: 'Nguyễn Hoàng Long (LUKer)', phone: '0901234567' },
     { email: 'student.trang@lukglobal.vn', name: 'Phạm Thu Trang (FTU)', phone: '0912345678' },

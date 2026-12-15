@@ -1,4 +1,5 @@
 'use client';
+import { apiClientFetch } from '@/lib/api-client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 
@@ -102,7 +103,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     try {
-      const res = await fetch('/api/auth/me');
+      const res = await apiClientFetch('/api/auth/me');
       if (res.ok) {
         const data = await res.json();
         setUser(data.user || null);
@@ -116,7 +117,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const refreshCart = useCallback(async () => {
     try {
-      const res = await fetch('/api/cart');
+      const res = await apiClientFetch('/api/cart');
       if (res.ok) {
         const data = await res.json();
         const items: CartItemData[] = data.cart?.items || [];
@@ -141,7 +142,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const refreshNotifications = useCallback(async () => {
     try {
-      const res = await fetch('/api/notifications');
+      const res = await apiClientFetch('/api/notifications');
       if (res.ok) {
         const data = await res.json();
         setUnreadCount(data.unreadCount || 0);
@@ -166,7 +167,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const addToCartAndOpen = async (serviceId: string, quantity = 1) => {
     setCartLoading(true);
     try {
-      const res = await fetch('/api/cart', {
+      const res = await apiClientFetch('/api/cart', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ serviceId, quantity }),
@@ -182,7 +183,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateCartItemQuantity = async (itemId: string, newQ: number) => {
     try {
-      const res = await fetch(`/api/cart/${itemId}`, {
+      const res = await apiClientFetch(`/api/cart/${itemId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ quantity: newQ }),
@@ -197,7 +198,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const removeCartItemById = async (itemId: string) => {
     try {
-      const res = await fetch(`/api/cart/${itemId}`, {
+      const res = await apiClientFetch(`/api/cart/${itemId}`, {
         method: 'DELETE',
       });
       if (res.ok) {

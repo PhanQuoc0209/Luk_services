@@ -1,4 +1,5 @@
 'use client';
+import { apiClientFetch } from '@/lib/api-client';
 
 import React, { useState } from 'react';
 import { Star, MessageSquare, CheckCircle2, AlertCircle } from 'lucide-react';
@@ -54,7 +55,7 @@ export function OrderReviewSection({
       const urlParams = new URLSearchParams(window.location.search);
       const trackingToken = urlParams.get('token') || undefined;
 
-      const res = await fetch(`/api/orders/${orderCode}/review`, {
+      const res = await apiClientFetch(`/api/orders/${orderCode}/review`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

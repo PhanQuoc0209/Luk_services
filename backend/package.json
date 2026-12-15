@@ -9,9 +9,15 @@
     "start": "node src/server.mjs",
     "test": "node --test tests/*.test.mjs",
     "db:push": "npx prisma db push",
-    "db:seed": "node scripts/seed.mjs"
+    "db:seed": "node scripts/seed.mjs",
+    "db:check-schema": "node scripts/sync-prisma-schemas.mjs --check",
+    "db:validate:pg": "npx prisma validate --schema=prisma/schema.postgresql.prisma",
+    "db:migrate:status": "npx prisma migrate status --schema=prisma/schema.postgresql.prisma",
+    "db:migrate:deploy": "npx prisma migrate deploy --schema=prisma/schema.postgresql.prisma",
+    "db:generate:pg": "npx prisma generate --schema=prisma/schema.postgresql.prisma"
   },
   "dependencies": {
+    "@google-cloud/storage": "^9.1.0",
     "@prisma/client": "5.22.0",
     "bcryptjs": "2.4.3",
     "cors": "^2.8.6",

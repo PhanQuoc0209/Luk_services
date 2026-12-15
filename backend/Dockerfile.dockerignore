@@ -1,0 +1,61 @@
+# ==============================================================================
+# LUK Services Backend — BuildKit Dockerfile-Scoped Ignore Rules
+# Used automatically by `docker build -f backend/Dockerfile .` from repo root.
+# Keeps: package.json, package-lock.json, backend/package.json, backend/src,
+#        backend/prisma/schema.postgresql.prisma, backend/prisma/migrations
+# Excludes: secrets, SQLite DBs, frontend, Git history, node_modules, tests, uploads
+# ==============================================================================
+
+# Version control & IDE
+.git
+.gitignore
+.github
+.idea
+.vscode
+.agents
+
+# Environment files & secrets (NEVER enter build context or image)
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+*.pem
+*.key
+*service-account*.json
+
+# Local SQLite databases & journals
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+**/*.db
+**/*.sqlite*
+
+# Dependencies & build caches
+node_modules
+**/node_modules
+.next
+**/.next
+dist
+build
+*.tsbuildinfo
+npm-debug.log*
+
+# Frontend workspace & unrelated root files
+frontend
+scratch
+next.config.mjs
+vercel.json
+tsconfig.json
+README.md
+
+# Backend tests, local uploads & documentation
+backend/tests
+backend/uploads
+uploads
+*.md
+backend/*.md

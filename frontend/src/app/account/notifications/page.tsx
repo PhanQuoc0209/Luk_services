@@ -1,4 +1,5 @@
 'use client';
+import { apiClientFetch } from '@/lib/api-client';
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
@@ -23,7 +24,7 @@ export default function NotificationsPage() {
   const fetchList = async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/notifications');
+      const res = await apiClientFetch('/api/notifications');
       if (res.ok) {
         const data = await res.json();
         setNotifications(data.notifications || []);
@@ -41,7 +42,7 @@ export default function NotificationsPage() {
 
   const handleMarkAsRead = async (id: string) => {
     try {
-      await fetch(`/api/notifications/${id}/read`, { method: 'PATCH' });
+      await apiClientFetch(`/api/notifications/${id}/read`, { method: 'PATCH' });
       setNotifications((prev) =>
         prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
       );

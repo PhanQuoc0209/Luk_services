@@ -1,4 +1,5 @@
 'use client';
+import { apiClientFetch } from '@/lib/api-client';
 
 import React, { useState } from 'react';
 import Link from 'next/link';
@@ -21,7 +22,7 @@ export default function LoginPage() {
     setError('');
 
     try {
-      const res = await fetch('/api/auth/login', {
+      const res = await apiClientFetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
@@ -115,30 +116,32 @@ export default function LoginPage() {
           </button>
         </form>
 
-        {/* Quick Demo Fill Buttons */}
-        <div className="border-t border-luk-border pt-4 space-y-2">
-          <p className="text-[11px] text-luk-dim uppercase font-bold text-center">
-            Tài khoản kiểm thử nhanh (Demo):
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => handleFillQuick('admin@lukglobal.vn', 'AdminLuk@2026!')}
-              className="flex items-center justify-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20 transition"
-            >
-              <Shield className="h-3.5 w-3.5" />
-              <span>Admin Hệ Thống</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleFillQuick('student@lukglobal.vn', 'Student@2026!')}
-              className="flex items-center justify-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2 py-1.5 text-xs font-medium text-blue-300 hover:bg-blue-500/20 transition"
-            >
-              <User className="h-3.5 w-3.5" />
-              <span>Khách hàng (SV)</span>
-            </button>
+        {/* Quick Demo Fill Buttons (development only — stripped from production builds) */}
+        {process.env.NODE_ENV === 'development' && (
+          <div className="border-t border-luk-border pt-4 space-y-2">
+            <p className="text-[11px] text-luk-dim uppercase font-bold text-center">
+              Tài khoản kiểm thử nhanh (Demo):
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleFillQuick('admin@lukglobal.vn', 'AdminLuk@2026!')}
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20 transition"
+              >
+                <Shield className="h-3.5 w-3.5" />
+                <span>Admin Hệ Thống</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleFillQuick('student@lukglobal.vn', 'Student@2026!')}
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2 py-1.5 text-xs font-medium text-blue-300 hover:bg-blue-500/20 transition"
+              >
+                <User className="h-3.5 w-3.5" />
+                <span>Khách hàng (SV)</span>
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="text-center text-xs text-luk-muted">
           Chưa có tài khoản?{' '}

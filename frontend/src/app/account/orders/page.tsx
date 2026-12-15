@@ -1,7 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { prisma } from '@/lib/prisma';
+import { serverApiFetch } from '@/lib/server-api';
 import { getCurrentUser } from '@/lib/auth';
 import { formatVND } from '@/lib/vietqr';
 import { ORDER_STATUS_CONFIG } from '@/components/orders/OrderStatusProgress';
@@ -16,23 +16,9 @@ export default async function AccountOrdersPage() {
   }
 
   let orders: any[] = [];
-  try {
-    orders = await prisma.order.findMany({
-      where: {
-        OR: [
-          { userId: user.id },
-          { guestEmail: user.email },
-        ],
-      },
-      include: {
-        items: true,
-        quotes: { orderBy: { createdAt: 'desc' }, take: 1 },
-        drafts: { orderBy: { versionNumber: 'desc' }, take: 1 },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-  } catch (error: any) {
-    console.error('[AccountOrdersPage] Database error:', error?.message || error);
+  const res = await serverApiFetch<{ success: boolean; orders?: any[] }>('/api/orders/my');
+  if (res.ok && res.data?.orders) {
+    orders = res.data.orders;
   }
 
   return (

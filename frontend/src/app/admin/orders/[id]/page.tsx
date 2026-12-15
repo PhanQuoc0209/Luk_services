@@ -1,6 +1,6 @@
 import React from 'react';
 import { notFound } from 'next/navigation';
-import { prisma } from '@/lib/prisma';
+import { serverApiFetch } from '@/lib/server-api';
 import { AdminOrderDetailClient } from './AdminOrderDetailClient';
 
 export const revalidate = 0;
@@ -15,28 +15,12 @@ export default async function AdminOrderDetailPage({ params }: PageProps) {
   let order: any = null;
   let bankSetting: any = null;
 
-  try {
-    order = await prisma.order.findUnique({
-      where: { id },
-      include: {
-        items: true,
-        files: true,
-        quotes: { orderBy: { createdAt: 'desc' } },
-        payments: { orderBy: { createdAt: 'desc' } },
-        drafts: {
-          orderBy: { versionNumber: 'desc' },
-          include: { feedbacks: { orderBy: { createdAt: 'asc' } } },
-        },
-        feedbacks: { orderBy: { createdAt: 'asc' } },
-        auditLogs: { orderBy: { createdAt: 'desc' }, take: 20 },
-      },
-    });
-
-    bankSetting = await prisma.bankSetting.findUnique({
-      where: { id: 'default' },
-    });
-  } catch (error: any) {
-    console.error('[AdminOrderDetailPage] Database query error:', error?.message || error);
+  const res = await serverApiFetch<{ success: boolean; order?: any; bankSetting?: any }>(
+    `/api/admin/orders/${encodeURIComponent(id)}`
+  );
+  if (res.ok && res.data?.order) {
+    order = res.data.order;
+    bankSetting = res.data.bankSetting || null;
   }
 
   if (!order) {

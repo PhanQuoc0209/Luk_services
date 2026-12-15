@@ -21,7 +21,12 @@
     "lint": "npm run lint --workspace=@luk/frontend",
     "typecheck": "npm run typecheck --workspace=@luk/frontend",
     "db:push": "npx prisma db push --schema=backend/prisma/schema.prisma",
-    "db:seed": "node backend/scripts/seed.mjs"
+    "db:seed": "node backend/scripts/seed.mjs",
+    "db:check-schema": "npm run db:check-schema --workspace=@luk/backend",
+    "db:validate:pg": "npm run db:validate:pg --workspace=@luk/backend",
+    "db:generate:pg": "npm run db:generate:pg --workspace=@luk/backend",
+    "db:migrate:status": "npm run db:migrate:status --workspace=@luk/backend",
+    "db:migrate:deploy": "npm run db:migrate:deploy --workspace=@luk/backend"
   },
   "dependencies": {
     "@prisma/client": "5.22.0",

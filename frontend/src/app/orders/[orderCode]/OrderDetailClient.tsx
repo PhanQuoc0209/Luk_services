@@ -1,4 +1,5 @@
 'use client';
+import { apiClientFetch, downloadFileViaApi } from '@/lib/api-client';
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
@@ -30,7 +31,7 @@ export function OrderDetailClient({ orderCode }: { orderCode: string }) {
   const fetchOrder = useCallback(async () => {
     try {
       setRefreshing(true);
-      const res = await fetch(`/api/orders/${orderCode}`);
+      const res = await apiClientFetch(`/api/orders/${orderCode}`);
       if (res.ok) {
         const json = await res.json();
         setData(json);
@@ -210,14 +211,14 @@ export function OrderDetailClient({ orderCode }: { orderCode: string }) {
                       </div>
                     </div>
 
-                    <a
-                      href={`/api/files/${file.id}`}
-                      download
+                    <button
+                      type="button"
+                      onClick={() => downloadFileViaApi(file.id).catch(() => {})}
                       className="flex h-8 w-8 items-center justify-center rounded-lg border border-luk-border bg-luk-card text-luk-muted hover:text-white hover:border-luk-blue transition ml-2 shrink-0"
                       aria-label="Tải tài liệu"
                     >
                       <Download className="h-3.5 w-3.5" />
-                    </a>
+                    </button>
                   </div>
                 ))}
               </div>

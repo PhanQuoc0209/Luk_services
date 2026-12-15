@@ -1,7 +1,6 @@
 import { SignJWT, jwtVerify } from 'jose';
 import bcrypt from 'bcryptjs';
 import { cookies } from 'next/headers';
-import { prisma } from './prisma';
 
 /**
  * Returns the secret key for JWT operations.
@@ -19,6 +18,10 @@ function getJwtSecretKey(): Uint8Array {
     }
     // Safe development fallback with console warning
     return new TextEncoder().encode('luk_dev_secret_development_key_do_not_use_in_production_32ch');
+  }
+  if (process.env.NODE_ENV === 'production' && secret.length < 32) {
+    console.error('[LUK SERVICES] CRITICAL AUTH ERROR: JWT_SECRET must be at least 32 characters long in production.');
+    throw new Error('JWT_SECRET must be at least 32 characters long in production.');
   }
   return new TextEncoder().encode(secret);
 }

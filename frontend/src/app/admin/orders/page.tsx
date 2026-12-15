@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import { prisma } from '@/lib/prisma';
+import { serverApiFetch } from '@/lib/server-api';
 import { formatVND } from '@/lib/vietqr';
 import { ORDER_STATUS_CONFIG } from '@/components/orders/OrderStatusProgress';
 import { Search, ArrowRight, Filter } from 'lucide-react';
@@ -14,35 +14,17 @@ interface PageProps {
 export default async function AdminOrdersPage({ searchParams }: PageProps) {
   const { status, q } = await searchParams;
 
-  const whereClause: any = {};
-
-  if (status && status !== 'ALL') {
-    whereClause.status = status;
-  }
-
-  if (q && q.trim()) {
-    const term = q.trim();
-    whereClause.OR = [
-      { orderCode: { contains: term } },
-      { guestName: { contains: term } },
-      { guestEmail: { contains: term } },
-      { guestPhone: { contains: term } },
-    ];
-  }
+  const params = new URLSearchParams();
+  if (status && status !== 'ALL') params.set('status', status);
+  if (q && q.trim()) params.set('q', q.trim());
+  const qs = params.toString();
 
   let orders: any[] = [];
-  try {
-    orders = await prisma.order.findMany({
-      where: whereClause,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        items: true,
-        quotes: { orderBy: { createdAt: 'desc' }, take: 1 },
-        payments: { orderBy: { createdAt: 'desc' }, take: 1 },
-      },
-    });
-  } catch (error: any) {
-    console.error('[AdminOrdersPage] Database query error:', error?.message || error);
+  const res = await serverApiFetch<{ success: boolean; orders?: any[] }>(
+    `/api/admin/orders${qs ? `?${qs}` : ''}`
+  );
+  if (res.ok && res.data?.orders) {
+    orders = res.data.orders;
   }
 
   const filterTabs = [

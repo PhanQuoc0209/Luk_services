@@ -1,0 +1,54 @@
+# ==============================================================================
+# LUK Services Backend — Docker Ignore Rules
+# Prevents secrets, SQLite databases, frontend code, Git history, and dev artifacts
+# from entering the Docker build context or final image.
+# ==============================================================================
+
+# Version control & IDE
+.git
+.gitignore
+.idea
+.vscode
+.agents
+
+# Environment files & secrets (NEVER bundle into Docker images)
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+*.pem
+*.key
+*service-account*.json
+
+# Local SQLite databases & journals
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+**/*.db
+**/*.sqlite*
+
+# Dependencies & build caches
+node_modules
+**/node_modules
+.next
+**/.next
+dist
+build
+*.tsbuildinfo
+npm-debug.log*
+
+# Frontend workspace & unrelated files
+frontend
+scratch
+README.md
+
+# Backend tests, local uploads & documentation
+backend/tests
+backend/uploads
+uploads
+*.md

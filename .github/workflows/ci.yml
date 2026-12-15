@@ -1,0 +1,135 @@
+name: CI — Build, Test & Docker Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-and-postgres:
+    name: Backend Tests, Prisma PG Validation & Build
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password_only
+          POSTGRES_DB: luk_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.19.0'
+          cache: 'npm'
+
+      - name: Install dependencies from lockfile
+        run: npm ci --ignore-scripts
+
+      - name: Check Prisma schema parity (no drift)
+        run: npm run db:check-schema
+
+      - name: Validate & generate PostgreSQL Prisma Client
+        env:
+          DATABASE_URL: postgresql://ci_user:ci_password_only@127.0.0.1:5432/luk_ci_test?connection_limit=5&pool_timeout=20
+        run: |
+          npm run db:validate:pg
+          npm run db:generate:pg
+
+      - name: Verify PostgreSQL baseline migration against disposable CI DB
+        env:
+          DATABASE_URL: postgresql://ci_user:ci_password_only@127.0.0.1:5432/luk_ci_test?connection_limit=5&pool_timeout=20
+        run: |
+          npm run db:migrate:deploy
+          npm run db:migrate:status
+
+      - name: Run live PostgreSQL integration tests
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgresql://ci_user:ci_password_only@127.0.0.1:5432/luk_ci_test?connection_limit=5&pool_timeout=20
+          JWT_SECRET: ci_only_test_jwt_secret_key_minimum_32_characters_ok
+        run: node --test backend/tests/postgres-integration.test.mjs
+
+      - name: Run full backend test suite (SQLite / mocked unit & HTTP parity)
+        run: |
+          npm run build:backend
+          npm run test:backend
+
+  frontend-build:
+    name: Frontend Production Build & Static Prisma Guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.19.0'
+          cache: 'npm'
+
+      - name: Install dependencies from lockfile
+        run: npm ci --ignore-scripts
+
+      - name: Guard against non-legacy runtime Prisma imports in frontend/src
+        run: |
+          HITS=$(grep -rnE "@prisma/client|@/lib/prisma|new PrismaClient|\bprisma\." frontend/src \
+            --exclude-dir=api \
+            --exclude=prisma.ts \
+            --exclude=audit.ts \
+            --exclude=cart.ts \
+            --exclude=notifications.ts || true)
+          if [ -n "$HITS" ]; then
+            echo "ERROR: Unexpected runtime Prisma reference in frontend/src:"
+            echo "$HITS"
+            exit 1
+          fi
+          echo "OK: Zero non-legacy runtime Prisma references in frontend/src."
+
+      - name: Build frontend production bundle
+        run: npm run build:frontend
+
+  docker-backend-verify:
+    name: Backend Docker Image Build & Security Inspection
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build production backend image (immutable commit SHA tag)
+        run: |
+          IMAGE_TAG="luk-services-backend:${GITHUB_SHA}"
+          docker build -f backend/Dockerfile -t "$IMAGE_TAG" .
+
+      - name: Verify non-root user and absence of secrets/frontend/SQLite in image
+        run: |
+          IMAGE_TAG="luk-services-backend:${GITHUB_SHA}"
+          IMG_USER=$(docker inspect --format='{{.Config.User}}' "$IMAGE_TAG")
+          test "$IMG_USER" = "node"
+          echo "Verified non-root container user: $IMG_USER"
+
+          docker run --rm --entrypoint sh "$IMAGE_TAG" -c '
+            test ! -d /app/frontend
+            test ! -d /app/.git
+            test -z "$(find /app -maxdepth 4 -name "*.db" -o -name ".env" -o -name ".env.*" ! -name ".env.example")"
+            echo "Verified image contains no frontend, .git, .env, or SQLite DB files."
+          '

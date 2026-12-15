@@ -1,4 +1,5 @@
 'use client';
+import { apiClientFetch } from '@/lib/api-client';
 
 import React, { useState } from 'react';
 import Link from 'next/link';
@@ -40,7 +41,7 @@ export function ServiceCard({ service }: { service: ServiceCardData }) {
     setIsAdding(true);
 
     try {
-      const res = await fetch('/api/cart', {
+      const res = await apiClientFetch('/api/cart', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
