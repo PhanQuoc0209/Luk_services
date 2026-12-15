@@ -72,7 +72,7 @@ jobs:
       - name: Run full backend test suite (isolated disposable SQLite DB, unit & HTTP parity)
         env:
           NODE_ENV: test
-          DATABASE_URL: ""
+          DATABASE_URL: file:/tmp/luk-ci-sqlite-validate.db
         run: |
           npx prisma validate --schema=backend/prisma/schema.prisma
           npm run build:backend
