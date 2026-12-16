@@ -1,16 +1,36 @@
 /**
- * Centralized Frontend API Client for LUK Services (Next.js 15 -> Express / Cloud Run).
+ * Centralized Frontend API Client for LUK Services (Next.js 15 -> Express / Render / Cloud Run).
  *
- * - Reads NEXT_PUBLIC_API_URL when configured (Cloud Run / standalone Express).
- * - Falls back to same-origin relative paths when unset (preserves legacy Vercel deployment).
+ * - Reads NEXT_PUBLIC_API_URL when configured (standalone Express).
+ * - Falls back to same-origin relative paths when unset (Netlify /api/* proxy or legacy Vercel).
  * - Always sends credentials: 'include' for HttpOnly cookie sessions (never uses localStorage JWT).
- * - Never retries mutations automatically; applies safe request timeouts.
+ * - Supports configurable cold-start timeouts (NEXT_PUBLIC_API_TIMEOUT_MS) and bounded single
+ *   retry for safe idempotent GET/HEAD requests only; NEVER retries mutations (POST/PUT/PATCH/DELETE).
  */
+
+const DEFAULT_API_TIMEOUT_MS = 45000;
+const RETRYABLE_COLD_START_STATUSES = new Set([502, 503, 504]);
+const SAFE_RETRY_METHODS = new Set(['GET', 'HEAD']);
 
 export function getApiBaseUrl(): string {
   const raw = process.env.NEXT_PUBLIC_API_URL?.trim();
   if (!raw) return '';
   return raw.replace(/\/+$/, '');
+}
+
+export function getDefaultApiTimeoutMs(env: Record<string, string | undefined> = process.env): number {
+  const parsed = Number(env.NEXT_PUBLIC_API_TIMEOUT_MS);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return DEFAULT_API_TIMEOUT_MS;
+  }
+  return Math.min(90000, Math.max(5000, Math.floor(parsed)));
+}
+
+export function shouldUseSignedUploads(env: Record<string, string | undefined> = process.env): boolean {
+  if (env.NEXT_PUBLIC_USE_SIGNED_UPLOADS?.trim().toLowerCase() === 'true') {
+    return true;
+  }
+  return Boolean(env.NEXT_PUBLIC_API_URL?.trim());
 }
 
 export function resolveApiUrl(path: string): string {
@@ -20,8 +40,8 @@ export function resolveApiUrl(path: string): string {
 }
 
 /**
- * Drop-in Response-returning fetch wrapper pointing to Express/Cloud Run (NEXT_PUBLIC_API_URL)
- * with credentials: 'include' for HttpOnly cookie authentication.
+ * Drop-in Response-returning fetch wrapper pointing to Express/Render/Cloud Run
+ * (or same-origin Netlify /api/* proxy) with credentials: 'include' for HttpOnly cookie auth.
  */
 export function apiClientFetch(path: string, init: RequestInit = {}): Promise<Response> {
   return fetch(resolveApiUrl(path), {
@@ -33,6 +53,9 @@ export function apiClientFetch(path: string, init: RequestInit = {}): Promise<Re
 export interface ApiFetchOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
   timeoutMs?: number;
+  maxRetries?: number;
+  retryDelayMs?: number;
+  fetchImpl?: typeof fetch;
 }
 
 export interface ApiResponse<T = any> {
@@ -41,13 +64,30 @@ export interface ApiResponse<T = any> {
   data: T;
 }
 
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export async function apiFetch<T = any>(
   path: string,
   options: ApiFetchOptions = {}
 ): Promise<ApiResponse<T>> {
-  const { body, timeoutMs = 15000, headers: customHeaders, ...rest } = options;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const {
+    body,
+    timeoutMs = getDefaultApiTimeoutMs(),
+    maxRetries,
+    retryDelayMs = 1500,
+    fetchImpl = fetch,
+    headers: customHeaders,
+    ...rest
+  } = options;
+
+  const method = (rest.method || 'GET').toUpperCase();
+  const isSafeMethod = SAFE_RETRY_METHODS.has(method);
+  // Strictly enforce zero retries for non-idempotent mutations (POST/PUT/PATCH/DELETE)
+  const allowedRetries = isSafeMethod
+    ? Math.min(2, Math.max(0, maxRetries ?? 1))
+    : 0;
 
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const headers: Record<string, string> = {};
@@ -62,32 +102,71 @@ export async function apiFetch<T = any>(
     });
   }
 
-  try {
-    const res = await fetch(resolveApiUrl(path), {
-      ...rest,
-      headers,
-      credentials: 'include',
-      signal: options.signal || controller.signal,
-      body: isFormData ? (body as FormData) : body !== undefined ? JSON.stringify(body) : undefined,
-    });
+  let attempt = 0;
+  let lastError: unknown = null;
 
-    const contentType = res.headers.get('content-type') || '';
-    let data: any = null;
-    if (contentType.includes('application/json')) {
-      data = await res.json();
-    } else {
-      const text = await res.text();
-      try {
-        data = JSON.parse(text);
-      } catch {
-        data = { success: res.ok, message: text };
+  while (attempt <= allowedRetries) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error('Request timeout')), timeoutMs);
+
+    const callerSignal = options.signal;
+    const onCallerAbort = () => controller.abort(callerSignal?.reason);
+    if (callerSignal) {
+      if (callerSignal.aborted) {
+        clearTimeout(timer);
+        controller.abort(callerSignal.reason);
+      } else {
+        callerSignal.addEventListener('abort', onCallerAbort, { once: true });
       }
     }
 
-    return { ok: res.ok, status: res.status, data };
-  } finally {
-    clearTimeout(timer);
+    try {
+      const res = await fetchImpl(resolveApiUrl(path), {
+        ...rest,
+        method,
+        headers,
+        credentials: 'include',
+        signal: controller.signal,
+        body: isFormData ? (body as FormData) : body !== undefined ? JSON.stringify(body) : undefined,
+      });
+
+      if (RETRYABLE_COLD_START_STATUSES.has(res.status) && attempt < allowedRetries) {
+        clearTimeout(timer);
+        callerSignal?.removeEventListener('abort', onCallerAbort);
+        attempt += 1;
+        await waitMs(retryDelayMs * attempt);
+        continue;
+      }
+
+      const contentType = res.headers.get('content-type') || '';
+      let data: any = null;
+      if (contentType.includes('application/json')) {
+        data = await res.json();
+      } else {
+        const text = await res.text();
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = { success: res.ok, message: text };
+        }
+      }
+
+      return { ok: res.ok, status: res.status, data };
+    } catch (err) {
+      lastError = err;
+      if (attempt < allowedRetries && !callerSignal?.aborted) {
+        attempt += 1;
+        await waitMs(retryDelayMs * attempt);
+        continue;
+      }
+      throw lastError;
+    } finally {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener('abort', onCallerAbort);
+    }
   }
+
+  throw lastError || new Error('Request failed.');
 }
 
 export type UploadCategory = 'ORDER_ATTACHMENT' | 'PAYMENT_PROOF' | 'DRAFT_DELIVERABLE';
@@ -118,7 +197,7 @@ export async function uploadFileViaApi(
     allowGuestCheckout?: boolean;
   }
 ): Promise<{ success: boolean; file?: UploadedFileMetadata; error?: string }> {
-  const useExpressSignedUpload = Boolean(getApiBaseUrl());
+  const useExpressSignedUpload = shouldUseSignedUploads();
 
   if (!useExpressSignedUpload) {
     const formData = new FormData();
@@ -206,7 +285,7 @@ export async function uploadFileViaApi(
  * - Otherwise preserves legacy same-origin /api/files/:fileId download.
  */
 export async function downloadFileViaApi(fileId: string): Promise<void> {
-  if (!getApiBaseUrl()) {
+  if (!shouldUseSignedUploads()) {
     window.location.assign(`/api/files/${encodeURIComponent(fileId)}`);
     return;
   }

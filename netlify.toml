@@ -1,0 +1,40 @@
+# ==============================================================================
+# LUK Services — Netlify Free Deployment Configuration (Next.js 15 Frontend)
+#
+# Architecture:
+#   Browser -> Netlify Free (Next.js 15 + same-origin /api/* edge proxy)
+#           -> Render Free (Express 5 Docker backend)
+#           -> Neon Free PostgreSQL + Supabase Free Storage (Signed URLs)
+#
+# IMPORTANT BEFORE DEPLOYING:
+#   1. Replace `REPLACE_WITH_RENDER_BACKEND_URL` below with your actual Render
+#      Free Web Service hostname (e.g. `luk-services-api.onrender.com`).
+#   2. Set Netlify Environment Variables in Netlify Dashboard (never commit secrets):
+#      - NEXT_PUBLIC_API_URL=""
+#      - NEXT_PUBLIC_USE_SIGNED_UPLOADS="true"
+#      - NEXT_PUBLIC_API_TIMEOUT_MS="45000"
+#      - API_INTERNAL_URL="https://<your-render-service>.onrender.com"
+#      - SERVER_API_TIMEOUT_MS="8000" (SSR fails fast on Netlify with 0 retries)
+#
+# Why `force = true` on `/api/*`:
+#   Netlify's edge proxy intercepts `/api/*` BEFORE Next.js's 24 legacy
+#   App Router API routes (`frontend/src/app/api/**`), preventing routing
+#   conflicts while preserving legacy routes untouched in Git.
+#   Because requests stay same-origin on `*.netlify.app`, HttpOnly session
+#   cookies work as first-party `SameSite=Lax; Secure` across Safari/iOS
+#   and Next.js SSR `cookies()` forwarding.
+# ==============================================================================
+
+[build]
+  base = "frontend"
+  command = "npm run build"
+  publish = ".next"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
+
+[[redirects]]
+  from = "/api/*"
+  to = "https://REPLACE_WITH_RENDER_BACKEND_URL.onrender.com/api/:splat"
+  status = 200
+  force = true

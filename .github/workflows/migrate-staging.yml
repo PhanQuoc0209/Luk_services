@@ -1,0 +1,91 @@
+name: Manual Database Migration (Neon PostgreSQL)
+
+# Strictly manual trigger — NEVER runs automatically on push or pull_request.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Migration action (status = read-only check, deploy = apply pending migrations)'
+        required: true
+        default: 'status'
+        type: choice
+        options:
+          - status
+          - deploy
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neon-db-migration-staging
+  cancel-in-progress: false
+
+jobs:
+  migrate-neon:
+    name: Prisma PostgreSQL Migration (${{ inputs.action }})
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.19.0'
+          cache: 'npm'
+
+      - name: Validate DIRECT_URL secret without exposing value
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: |
+          if [ -z "$DIRECT_URL" ]; then
+            echo "ERROR: DIRECT_URL secret is not configured in the 'staging' GitHub Environment."
+            exit 1
+          fi
+          case "$DIRECT_URL" in
+            postgresql://*|postgres://*) ;;
+            *)
+              echo "ERROR: DIRECT_URL must use postgresql:// or postgres:// protocol."
+              exit 1
+              ;;
+          esac
+          case "$DIRECT_URL" in
+            *-pooler.*)
+              echo "ERROR: DIRECT_URL must point to Neon's DIRECT (non-pooler) endpoint for Prisma migrations."
+              exit 1
+              ;;
+          esac
+          # Guard against accidentally pointing the staging migration workflow at a production database
+          if printf '%s' "$DIRECT_URL" | grep -qiE '([/@._-])(prod|production)([/?._:-]|$)'; then
+            echo "ERROR: DIRECT_URL appears to target a production database. Aborting staging migration workflow."
+            exit 1
+          fi
+          echo "OK: DIRECT_URL secret validated (non-empty direct non-production PostgreSQL connection)."
+
+      - name: Install dependencies reproducibly from lockfile
+        run: npm ci --ignore-scripts
+
+      - name: Download Prisma Schema Engine and verify parity
+        run: |
+          node node_modules/@prisma/engines/scripts/postinstall.js
+          npm run db:check-schema
+
+      - name: Validate PostgreSQL Prisma schema
+        env:
+          DATABASE_URL: ${{ secrets.DIRECT_URL }}
+        run: npm run db:validate:pg
+
+      - name: Check migration status (read-only)
+        if: ${{ inputs.action == 'status' }}
+        env:
+          DATABASE_URL: ${{ secrets.DIRECT_URL }}
+        run: npm run db:migrate:status
+
+      - name: Apply pending migrations (prisma migrate deploy)
+        if: ${{ inputs.action == 'deploy' }}
+        env:
+          DATABASE_URL: ${{ secrets.DIRECT_URL }}
+        run: |
+          npm run db:migrate:deploy
+          npm run db:migrate:status

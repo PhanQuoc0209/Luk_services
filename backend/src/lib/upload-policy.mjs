@@ -90,11 +90,21 @@ export function resolveSignedUrlTtlSeconds(envValue, fallback = DEFAULT_UPLOAD_T
 }
 
 export function getUploadTtlSeconds(env = process.env) {
-  return resolveSignedUrlTtlSeconds(env.GCS_UPLOAD_URL_TTL_SECONDS, DEFAULT_UPLOAD_TTL_SECONDS, 60, 900);
+  return resolveSignedUrlTtlSeconds(
+    env.UPLOAD_URL_TTL_SECONDS ?? env.GCS_UPLOAD_URL_TTL_SECONDS,
+    DEFAULT_UPLOAD_TTL_SECONDS,
+    60,
+    900
+  );
 }
 
 export function getDownloadTtlSeconds(env = process.env) {
-  return resolveSignedUrlTtlSeconds(env.GCS_DOWNLOAD_URL_TTL_SECONDS, DEFAULT_DOWNLOAD_TTL_SECONDS, 60, 600);
+  return resolveSignedUrlTtlSeconds(
+    env.DOWNLOAD_URL_TTL_SECONDS ?? env.GCS_DOWNLOAD_URL_TTL_SECONDS,
+    DEFAULT_DOWNLOAD_TTL_SECONDS,
+    60,
+    600
+  );
 }
 
 /**

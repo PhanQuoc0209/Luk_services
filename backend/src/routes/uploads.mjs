@@ -261,12 +261,33 @@ export function createUploadsRouter({
       const actualSize = Number(metadata.size || 0);
       const actualMime = (metadata.contentType || '').split(';')[0].trim().toLowerCase();
 
-      if (actualSize <= 0 || actualSize > maxBytes) {
-        await storageProvider.deleteObject(objectKey).catch(() => {});
+      const rejectAndCleanup = async (reasonMessage) => {
+        try {
+          await storageProvider.deleteObject(objectKey);
+        } catch (cleanupErr) {
+          logger('ERROR', 'Failed to delete rejected upload object during finalize cleanup', {
+            provider: storageProvider.providerName,
+            objectKey,
+            errorName: cleanupErr?.name || 'Error',
+          });
+          return res.status(500).json({
+            success: false,
+            error: `${reasonMessage} Automatic storage cleanup failed and requires manual cleanup.`,
+            cleanupFailed: true,
+          });
+        }
         return res.status(400).json({
           success: false,
-          error: 'Uploaded object size violates policy limits and has been rejected.',
+          error: reasonMessage,
         });
+      };
+
+      if (metadata.metadataInvalid) {
+        return rejectAndCleanup('Uploaded object metadata is incomplete or invalid and has been rejected.');
+      }
+
+      if (actualSize <= 0 || actualSize > maxBytes) {
+        return rejectAndCleanup('Uploaded object size violates policy limits and has been rejected.');
       }
 
       if (
@@ -274,11 +295,7 @@ export function createUploadsRouter({
         actualMime !== String(ticket.expectedMimeType) ||
         (policy && !policy.allowedMimeTypes.has(actualMime))
       ) {
-        await storageProvider.deleteObject(objectKey).catch(() => {});
-        return res.status(400).json({
-          success: false,
-          error: 'Uploaded object content type does not match policy and has been rejected.',
-        });
+        return rejectAndCleanup('Uploaded object content type does not match policy and has been rejected.');
       }
 
       // 5. Mark finalized and optionally persist OrderFile record
