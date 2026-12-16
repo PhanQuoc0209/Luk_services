@@ -119,21 +119,56 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build production backend image (immutable commit SHA tag)
+      - name: Build production runner and dedicated migrator images (immutable commit SHA tags)
         run: |
-          IMAGE_TAG="luk-services-backend:${GITHUB_SHA}"
-          docker build -f backend/Dockerfile -t "$IMAGE_TAG" .
+          RUNNER_TAG="luk-services-backend:${GITHUB_SHA}"
+          MIGRATOR_TAG="luk-services-migrator:${GITHUB_SHA}"
+          docker build -f backend/Dockerfile -t "$RUNNER_TAG" .
+          docker build -f backend/Dockerfile --target migrator -t "$MIGRATOR_TAG" .
 
-      - name: Verify non-root user and absence of secrets/frontend/SQLite in image
+      - name: Verify runner image (non-root, no secrets/frontend/SQLite, no Prisma CLI)
         run: |
-          IMAGE_TAG="luk-services-backend:${GITHUB_SHA}"
-          IMG_USER=$(docker inspect --format='{{.Config.User}}' "$IMAGE_TAG")
+          RUNNER_TAG="luk-services-backend:${GITHUB_SHA}"
+          IMG_USER=$(docker inspect --format='{{.Config.User}}' "$RUNNER_TAG")
           test "$IMG_USER" = "node"
-          echo "Verified non-root container user: $IMG_USER"
+          echo "Verified runner non-root container user: $IMG_USER"
 
-          docker run --rm --entrypoint sh "$IMAGE_TAG" -c '
+          docker run --rm --network=none --entrypoint sh "$RUNNER_TAG" -c '
             test ! -d /app/frontend
             test ! -d /app/.git
-            test -z "$(find /app -maxdepth 4 -name "*.db" -o -name ".env" -o -name ".env.*" ! -name ".env.example")"
-            echo "Verified image contains no frontend, .git, .env, or SQLite DB files."
+            test ! -e /app/node_modules/.bin/prisma
+            test ! -d /app/node_modules/prisma
+            test -z "$(find /app/node_modules/@prisma/engines -maxdepth 2 -name "schema-engine-*" 2>/dev/null || true)"
+            test -z "$(find /app -maxdepth 4 \( -name "*.db" -o -name "*.sqlite*" -o -name ".env" -o \( -name ".env.*" ! -name ".env.example" \) \))"
+            echo "Verified runner contains no frontend, .git, .env, SQLite DB, Prisma CLI, or Schema Engine."
           '
+
+      - name: Verify migrator image (non-root, Prisma CLI, pre-baked Schema Engine, offline execution)
+        run: |
+          MIGRATOR_TAG="luk-services-migrator:${GITHUB_SHA}"
+          IMG_USER=$(docker inspect --format='{{.Config.User}}' "$MIGRATOR_TAG")
+          test "$IMG_USER" = "node"
+          echo "Verified migrator non-root container user: $IMG_USER"
+
+          docker run --rm --network=none --entrypoint sh "$MIGRATOR_TAG" -c '
+            test ! -d /app/frontend
+            test ! -d /app/.git
+            test -x /app/node_modules/.bin/prisma
+            test -f /app/backend/prisma/schema.postgresql.prisma
+            test -d /app/backend/prisma/migrations
+            SCHEMA_ENGINE=$(find /app/node_modules/@prisma/engines -maxdepth 2 -type f -name "schema-engine-*" | head -n 1)
+            test -n "$SCHEMA_ENGINE"
+            test -x "$SCHEMA_ENGINE"
+            "$SCHEMA_ENGINE" --version
+            echo "Verified pre-baked executable Schema Engine binary: $SCHEMA_ENGINE"
+            test -z "$(find /app -maxdepth 4 \( -name "*.db" -o -name "*.sqlite*" -o -name ".env" -o \( -name ".env.*" ! -name ".env.example" \) \))"
+            echo "Verified migrator contains no frontend, .git, .env, or SQLite DB files."
+          '
+
+          docker run --rm --network=none "$MIGRATOR_TAG" --version
+          docker run --rm --network=none "$MIGRATOR_TAG" migrate deploy --help > /dev/null
+          docker run --rm --network=none "$MIGRATOR_TAG" migrate diff \
+            --from-empty \
+            --to-schema-datamodel backend/prisma/schema.postgresql.prisma \
+            --script > /dev/null
+          echo "Verified migrator Prisma CLI, migrate deploy, and offline Schema Engine execution."
