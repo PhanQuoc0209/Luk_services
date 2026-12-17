@@ -27,41 +27,89 @@ jobs:
     environment: staging
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node.js 20 LTS
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '20.19.0'
           cache: 'npm'
 
-      - name: Validate DIRECT_URL secret without exposing value
+      - name: Validate DIRECT_URL and ALLOWED_STAGING_DB_HOST (fail-closed, zero secret output)
+        id: validate_staging_db
         env:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          ALLOWED_STAGING_DB_HOST: ${{ vars.ALLOWED_STAGING_DB_HOST }}
         run: |
-          if [ -z "$DIRECT_URL" ]; then
-            echo "ERROR: DIRECT_URL secret is not configured in the 'staging' GitHub Environment."
-            exit 1
-          fi
-          case "$DIRECT_URL" in
-            postgresql://*|postgres://*) ;;
-            *)
-              echo "ERROR: DIRECT_URL must use postgresql:// or postgres:// protocol."
-              exit 1
-              ;;
-          esac
-          case "$DIRECT_URL" in
-            *-pooler.*)
-              echo "ERROR: DIRECT_URL must point to Neon's DIRECT (non-pooler) endpoint for Prisma migrations."
-              exit 1
-              ;;
-          esac
-          # Guard against accidentally pointing the staging migration workflow at a production database
-          if printf '%s' "$DIRECT_URL" | grep -qiE '([/@._-])(prod|production)([/?._:-]|$)'; then
-            echo "ERROR: DIRECT_URL appears to target a production database. Aborting staging migration workflow."
-            exit 1
-          fi
-          echo "OK: DIRECT_URL secret validated (non-empty direct non-production PostgreSQL connection)."
+          node - <<'EOF'
+          const directUrl = (process.env.DIRECT_URL || '').trim();
+          const allowedHostRaw = (process.env.ALLOWED_STAGING_DB_HOST || '').trim().toLowerCase();
+
+          if (!directUrl) {
+            console.error("ERROR: DIRECT_URL secret is not configured in the 'staging' GitHub Environment.");
+            process.exit(1);
+          }
+
+          if (!allowedHostRaw) {
+            console.error("ERROR: ALLOWED_STAGING_DB_HOST variable is not configured in the 'staging' GitHub Environment.");
+            process.exit(1);
+          }
+
+          const HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+          if (!HOSTNAME_RE.test(allowedHostRaw)) {
+            console.error('ERROR: ALLOWED_STAGING_DB_HOST must be a valid bare DNS hostname (no scheme, port, path, or wildcard).');
+            process.exit(1);
+          }
+
+          let parsed;
+          try {
+            parsed = new URL(directUrl);
+          } catch {
+            console.error('ERROR: DIRECT_URL is not a valid URL.');
+            process.exit(1);
+          }
+
+          if (parsed.protocol !== 'postgresql:' && parsed.protocol !== 'postgres:') {
+            console.error('ERROR: DIRECT_URL must use postgresql:// or postgres:// protocol.');
+            process.exit(1);
+          }
+
+          const dbHost = (parsed.hostname || '').trim().toLowerCase();
+          if (!dbHost || !HOSTNAME_RE.test(dbHost)) {
+            console.error('ERROR: DIRECT_URL does not contain a valid database hostname.');
+            process.exit(1);
+          }
+
+          if (dbHost.includes('-pooler.')) {
+            console.error("ERROR: DIRECT_URL must point to Neon's DIRECT (non-pooler) endpoint for Prisma migrations.");
+            process.exit(1);
+          }
+
+          for (const [paramKey, paramVal] of parsed.searchParams.entries()) {
+            if (paramKey.trim().toLowerCase() === 'pgbouncer' && paramVal.trim().toLowerCase() === 'true') {
+              console.error('ERROR: DIRECT_URL must not set pgbouncer=true for Prisma migrations.');
+              process.exit(1);
+            }
+          }
+
+          const PROD_SEGMENT_RE = /(^|[._/-])(prod|production)([._/-]|$)/i;
+          if (PROD_SEGMENT_RE.test(dbHost) || PROD_SEGMENT_RE.test(parsed.pathname || '')) {
+            console.error('ERROR: DIRECT_URL appears to target a production database. Aborting staging migration workflow.');
+            process.exit(1);
+          }
+
+          if (PROD_SEGMENT_RE.test(allowedHostRaw)) {
+            console.error('ERROR: ALLOWED_STAGING_DB_HOST appears to reference a production hostname. Aborting.');
+            process.exit(1);
+          }
+
+          if (dbHost !== allowedHostRaw) {
+            console.error('ERROR: DIRECT_URL hostname does not strictly match ALLOWED_STAGING_DB_HOST. Aborting.');
+            process.exit(1);
+          }
+
+          console.log('OK: DIRECT_URL passed protocol, non-pooler, non-production, and exact ALLOWED_STAGING_DB_HOST validation.');
+          EOF
 
       - name: Install dependencies reproducibly from lockfile
         run: npm ci --ignore-scripts

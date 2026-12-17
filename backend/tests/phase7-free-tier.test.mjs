@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import vm from 'node:vm';
+import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import express from 'express';
 import { SignJWT } from 'jose';
@@ -622,7 +623,7 @@ test('Behavioral SSR & Browser Cold-Start Tests: Netlify 8s/0-retry SSR, browser
   );
 });
 
-test('Docs, bucket private/50MB requirements, and staging migration prod-DB guard are enforced', () => {
+test('Docs, bucket private/50MB requirements, and staging migration host allowlist guard are enforced', () => {
   const backendEnvExample = fs.readFileSync(path.join(REPO_ROOT, 'backend/.env.example'), 'utf8');
   assert.match(backendEnvExample, /PRIVATE/i);
   assert.match(backendEnvExample, /50MB/);
@@ -632,8 +633,155 @@ test('Docs, bucket private/50MB requirements, and staging migration prod-DB guar
     path.join(REPO_ROOT, '.github/workflows/migrate-staging.yml'),
     'utf8'
   );
-  assert.match(migrateWorkflow, /workflow_dispatch:/);
-  assert.match(migrateWorkflow, /default:\s*'status'/);
-  assert.match(migrateWorkflow, /\*-pooler\.\*/);
+
+  // Structural YAML assertions:
+  // 1. Trigger exclusivity: `on:` contains ONLY `workflow_dispatch` (no push, pull_request, schedule)
+  const onBlockMatch = migrateWorkflow.match(/^on:\r?\n((?:[ \t]+.*\r?\n|\r?\n)+?)(?=^[a-zA-Z0-9_-]+:)/m);
+  assert.ok(onBlockMatch, 'migrate-staging.yml must have an on: block');
+  const triggerKeys = onBlockMatch[1]
+    .split(/\r?\n/)
+    .map((line) => line.match(/^  ([a-zA-Z0-9_-]+):/))
+    .filter(Boolean)
+    .map((m) => m[1]);
+  assert.deepEqual(triggerKeys, ['workflow_dispatch'], 'Only workflow_dispatch trigger is allowed');
+  assert.match(onBlockMatch[1], /default:\s*'status'/);
+  assert.match(onBlockMatch[1], /-\s*status/);
+  assert.match(onBlockMatch[1], /-\s*deploy/);
+
+  // 2. All third-party actions in migrate-staging.yml are pinned to full 40-char commit SHAs
+  const usesMatches = [...migrateWorkflow.matchAll(/uses:\s*([^\s#]+)/g)].map((m) => m[1]);
+  assert.ok(usesMatches.length >= 2, 'Expected at least checkout and setup-node actions');
+  for (const actionRef of usesMatches) {
+    assert.match(
+      actionRef,
+      /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+@[a-f0-9]{40}$/,
+      `Action "${actionRef}" must be pinned to a full 40-char commit SHA`
+    );
+  }
+
+  // 3. Step ordering: validate_staging_db guard MUST appear strictly before every DB-touching step
+  const stepsSectionMatch = migrateWorkflow.match(/^    steps:\r?\n([\s\S]+)$/m);
+  assert.ok(stepsSectionMatch, 'migrate-staging.yml must define job steps');
+  const stepBlocks = stepsSectionMatch[1].split(/\r?\n(?=      - name: )/).map((s) => s.trim());
+  const guardStepIdx = stepBlocks.findIndex((b) => b.includes('id: validate_staging_db'));
+  assert.ok(guardStepIdx >= 0, 'validate_staging_db guard step must exist');
+
+  for (let i = 0; i < stepBlocks.length; i += 1) {
+    const block = stepBlocks[i];
+    const touchesDb =
+      block.includes('db:validate:pg') ||
+      block.includes('db:migrate:status') ||
+      block.includes('db:migrate:deploy') ||
+      (i !== guardStepIdx && block.includes('secrets.DIRECT_URL'));
+    if (touchesDb) {
+      assert.ok(
+        guardStepIdx < i,
+        `Guard step (index ${guardStepIdx}) must precede DB-touching step (index ${i})`
+      );
+    }
+  }
+
+  assert.match(migrateWorkflow, /ALLOWED_STAGING_DB_HOST:\s*\$\{\{\s*vars\.ALLOWED_STAGING_DB_HOST\s*\}\}/);
+  assert.match(migrateWorkflow, /-pooler\./);
   assert.match(migrateWorkflow, /prod\|production/);
+
+  // Extract the exact embedded Node.js validation script from migrate-staging.yml and test all cases
+  const match = migrateWorkflow.match(/node - <<'EOF'\r?\n([\s\S]*?)\r?\n\s*EOF/);
+  assert.ok(match, 'migrate-staging.yml must contain the embedded Node.js host validation script');
+  const guardScript = match[1];
+
+  const runGuard = (directUrl, allowedHost) =>
+    spawnSync(process.execPath, ['-e', guardScript], {
+      env: {
+        DIRECT_URL: directUrl ?? '',
+        ALLOWED_STAGING_DB_HOST: allowedHost ?? '',
+      },
+      encoding: 'utf8',
+    });
+
+  const STAGING_HOST = 'ep-staging-test-12345.ap-southeast-1.aws.neon.tech';
+  const SECRET_PASS = 'Sup3rS3cretP@ssword999';
+  const SECRET_QUERY = 'sslmode=require&secret_token=never_log_me';
+
+  // 1. Exact hostname match -> PASS (and zero secret leakage in output)
+  const okRes = runGuard(
+    `postgresql://luk_user:${SECRET_PASS}@${STAGING_HOST}/neondb?${SECRET_QUERY}`,
+    STAGING_HOST
+  );
+  assert.equal(okRes.status, 0, `Expected exact match to pass, got stderr: ${okRes.stderr}`);
+  const combinedOk = `${okRes.stdout}\n${okRes.stderr}`;
+  assert.ok(!combinedOk.includes(SECRET_PASS), 'Password must never appear in stdout/stderr');
+  assert.ok(!combinedOk.includes('never_log_me'), 'Query params must never appear in stdout/stderr');
+
+  // 2. Uppercase hostname normalization -> PASS
+  const upperRes = runGuard(
+    `postgresql://luk_user:${SECRET_PASS}@${STAGING_HOST.toUpperCase()}/neondb?sslmode=require`,
+    STAGING_HOST.toUpperCase()
+  );
+  assert.equal(upperRes.status, 0, `Expected uppercase hostname to normalize and pass, got: ${upperRes.stderr}`);
+
+  // 3. Different hostname -> FAIL
+  const diffHostRes = runGuard(
+    `postgresql://luk_user:${SECRET_PASS}@ep-other-99999.ap-southeast-1.aws.neon.tech/neondb?sslmode=require`,
+    STAGING_HOST
+  );
+  assert.notEqual(diffHostRes.status, 0);
+  assert.ok(!`${diffHostRes.stdout}${diffHostRes.stderr}`.includes(SECRET_PASS));
+
+  // 4. Spoofed prefix/suffix containing allowed hostname -> FAIL
+  assert.notEqual(
+    runGuard(`postgresql://luk_user:${SECRET_PASS}@${STAGING_HOST}.evil.example.com/neondb?sslmode=require`, STAGING_HOST).status,
+    0
+  );
+  assert.notEqual(
+    runGuard(`postgresql://luk_user:${SECRET_PASS}@attacker.${STAGING_HOST}/neondb?sslmode=require`, STAGING_HOST).status,
+    0
+  );
+
+  // 5. Trailing-dot hostname -> FAIL
+  assert.notEqual(
+    runGuard(`postgresql://luk_user:${SECRET_PASS}@${STAGING_HOST}./neondb?sslmode=require`, STAGING_HOST).status,
+    0
+  );
+  assert.notEqual(
+    runGuard(`postgresql://luk_user:${SECRET_PASS}@${STAGING_HOST}/neondb?sslmode=require`, `${STAGING_HOST}.`).status,
+    0
+  );
+
+  // 6. Missing or invalid allowlist (wildcard, port, scheme) -> FAIL
+  assert.notEqual(runGuard(`postgresql://luk_user:${SECRET_PASS}@${STAGING_HOST}/neondb?sslmode=require`, '').status, 0);
+  assert.notEqual(runGuard(`postgresql://luk_user:${SECRET_PASS}@${STAGING_HOST}/neondb?sslmode=require`, '*.ap-southeast-1.aws.neon.tech').status, 0);
+  assert.notEqual(runGuard(`postgresql://luk_user:${SECRET_PASS}@${STAGING_HOST}/neondb?sslmode=require`, `${STAGING_HOST}:5432`).status, 0);
+  assert.notEqual(runGuard(`postgresql://luk_user:${SECRET_PASS}@${STAGING_HOST}/neondb?sslmode=require`, `https://${STAGING_HOST}`).status, 0);
+
+  // 7. Missing or invalid URL / protocol -> FAIL
+  assert.notEqual(runGuard('', STAGING_HOST).status, 0);
+  assert.notEqual(runGuard('not-a-valid-url', STAGING_HOST).status, 0);
+  assert.notEqual(runGuard(`https://${STAGING_HOST}/neondb`, STAGING_HOST).status, 0);
+
+  // 8. Pooler hostname & pgbouncer=true / PGBOUNCER=TRUE -> FAIL
+  const poolerHost = 'ep-staging-test-12345-pooler.ap-southeast-1.aws.neon.tech';
+  assert.notEqual(
+    runGuard(`postgresql://luk_user:${SECRET_PASS}@${poolerHost}/neondb?sslmode=require`, poolerHost).status,
+    0
+  );
+  assert.notEqual(
+    runGuard(`postgresql://luk_user:${SECRET_PASS}@${STAGING_HOST}/neondb?sslmode=require&pgbouncer=true`, STAGING_HOST).status,
+    0
+  );
+  assert.notEqual(
+    runGuard(`postgresql://luk_user:${SECRET_PASS}@${STAGING_HOST}/neondb?sslmode=require&PGBOUNCER=TRUE`, STAGING_HOST).status,
+    0
+  );
+
+  // 9. Production hostname or DB name -> FAIL
+  const prodHost = 'ep-prod-main-12345.ap-southeast-1.aws.neon.tech';
+  assert.notEqual(
+    runGuard(`postgresql://luk_user:${SECRET_PASS}@${prodHost}/neondb?sslmode=require`, prodHost).status,
+    0
+  );
+  assert.notEqual(
+    runGuard(`postgresql://luk_user:${SECRET_PASS}@${STAGING_HOST}/luk_production?sslmode=require`, STAGING_HOST).status,
+    0
+  );
 });
