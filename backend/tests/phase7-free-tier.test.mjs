@@ -351,9 +351,11 @@ test('First-party cookie policy & Netlify same-origin proxy configuration have n
   assert.match(toml, /NODE_VERSION\s*=\s*"20\.19\.0"/);
   assert.match(toml, /package\s*=\s*"@netlify\/plugin-nextjs"/);
   assert.match(toml, /from\s*=\s*"\/api\/\*"/);
+  assert.match(toml, /to\s*=\s*"https:\/\/luk-services-api\.onrender\.com\/api\/:splat"/);
+  assert.ok(!toml.includes('REPLACE_WITH_RENDER_BACKEND_URL'));
   assert.match(toml, /status\s*=\s*200/);
   assert.match(toml, /force\s*=\s*true/);
-  // Must use placeholder, never a real secret
+  // Never store a real secret in netlify.toml
   assert.ok(!toml.includes('SUPABASE_SERVICE_ROLE_KEY'));
 });
 
