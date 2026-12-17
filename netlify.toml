@@ -1,34 +1,51 @@
 # ==============================================================================
-# LUK Services — Netlify Free Deployment Configuration (Next.js 15 Frontend)
+# LUK Services — Netlify Free Deployment Configuration (Next.js 15 Monorepo)
+# Target site: https://lukservices.netlify.app
 #
-# Architecture:
-#   Browser -> Netlify Free (Next.js 15 + same-origin /api/* edge proxy)
-#           -> Render Free (Express 5 Docker backend)
-#           -> Neon Free PostgreSQL + Supabase Free Storage (Signed URLs)
+# Monorepo Strategy (npm workspaces + single root package-lock.json):
+#   - Keep Base directory at repository root (base = "") so Netlify installs
+#     dependencies once using the root package.json + package-lock.json.
+#   - Scope the Next.js build via root workspace script (`npm run build:frontend`).
+#   - Build command runs `prisma generate` before `npm run build:frontend` so
+#     `@prisma/client` postinstall stub created by `npm ci` does not leave
+#     an uninitialized Prisma Client during `next build`.
+#   - Publish from `frontend/.next` relative to repository root.
+#   - Pin Node.js 20.19.0 to match GitHub Actions CI (.github/workflows/ci.yml).
+#
+# Netlify UI settings (must NOT conflict with netlify.toml):
+#   - Base directory:    (empty)
+#   - Package directory: (empty — config lives in root netlify.toml)
+#   - Build command:     npx prisma generate --schema=frontend/prisma/schema.prisma && npm run build:frontend
+#   - Publish directory: frontend/.next
 #
 # IMPORTANT BEFORE DEPLOYING:
 #   1. Replace `REPLACE_WITH_RENDER_BACKEND_URL` below with your actual Render
 #      Free Web Service hostname (e.g. `luk-services-api.onrender.com`).
 #   2. Set Netlify Environment Variables in Netlify Dashboard (never commit secrets):
+#      - NEXT_PUBLIC_APP_URL="https://lukservices.netlify.app"
 #      - NEXT_PUBLIC_API_URL=""
 #      - NEXT_PUBLIC_USE_SIGNED_UPLOADS="true"
 #      - NEXT_PUBLIC_API_TIMEOUT_MS="45000"
 #      - API_INTERNAL_URL="https://<your-render-service>.onrender.com"
 #      - SERVER_API_TIMEOUT_MS="8000" (SSR fails fast on Netlify with 0 retries)
+#      - JWT_SECRET="<same 32+ char secret as Render>"
 #
 # Why `force = true` on `/api/*`:
 #   Netlify's edge proxy intercepts `/api/*` BEFORE Next.js's 24 legacy
 #   App Router API routes (`frontend/src/app/api/**`), preventing routing
 #   conflicts while preserving legacy routes untouched in Git.
-#   Because requests stay same-origin on `*.netlify.app`, HttpOnly session
-#   cookies work as first-party `SameSite=Lax; Secure` across Safari/iOS
+#   Because requests stay same-origin on `lukservices.netlify.app`, HttpOnly
+#   session cookies work as first-party `SameSite=Lax; Secure` across Safari/iOS
 #   and Next.js SSR `cookies()` forwarding.
 # ==============================================================================
 
 [build]
-  base = "frontend"
-  command = "npm run build"
-  publish = ".next"
+  base = ""
+  command = "npx prisma generate --schema=frontend/prisma/schema.prisma && npm run build:frontend"
+  publish = "frontend/.next"
+
+[build.environment]
+  NODE_VERSION = "20.19.0"
 
 [[plugins]]
   package = "@netlify/plugin-nextjs"

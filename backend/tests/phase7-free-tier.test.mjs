@@ -341,11 +341,14 @@ test('First-party cookie policy & Netlify same-origin proxy configuration have n
   assert.equal(prodLaxCookie.sameSite, 'lax');
   assert.equal(prodLaxCookie.path, '/');
 
-  // 2. Verify netlify.toml defines forced edge proxy /api/* -> Render (prevents conflict with 24 legacy Next.js API routes)
+  // 2. Verify netlify.toml defines root monorepo build (no base="frontend" conflict) + forced edge proxy /api/* -> Render
   const netlifyTomlPath = path.join(REPO_ROOT, 'netlify.toml');
   assert.ok(fs.existsSync(netlifyTomlPath), 'netlify.toml must exist at repository root');
   const toml = fs.readFileSync(netlifyTomlPath, 'utf8');
-  assert.match(toml, /base\s*=\s*"frontend"/);
+  assert.match(toml, /base\s*=\s*""/);
+  assert.match(toml, /command\s*=\s*"npx prisma generate --schema=frontend\/prisma\/schema\.prisma && npm run build:frontend"/);
+  assert.match(toml, /publish\s*=\s*"frontend\/\.next"/);
+  assert.match(toml, /NODE_VERSION\s*=\s*"20\.19\.0"/);
   assert.match(toml, /package\s*=\s*"@netlify\/plugin-nextjs"/);
   assert.match(toml, /from\s*=\s*"\/api\/\*"/);
   assert.match(toml, /status\s*=\s*200/);
